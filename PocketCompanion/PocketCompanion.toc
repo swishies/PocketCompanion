@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Pocket Companion
+## Notes: Take your frost fox on a trail run, unlock new homes and catch stars. Type /pocket for your companion.
+## Version: 0.2.0
+## Author: Swishies
+## X-Curse-Project-ID: 1885235
+## IconTexture: Interface\AddOns\PocketCompanion\Art\Icon
+## SavedVariablesPerCharacter: PocketCompanionDB
+
+Core.lua
+Trail.lua
+Scenery.lua
+Companion.lua
