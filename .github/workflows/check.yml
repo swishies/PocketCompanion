@@ -1,0 +1,84 @@
+name: Check Pocket Companion
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Lua
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lua5.1
+      - name: Test character saves, progression, physics and flight events
+        run: |
+          lua5.1 test/core.lua
+          lua5.1 test/trail.lua
+          for mode in game reload upgrade; do PC_DEMO="$mode" lua5.1 test/ui.lua; done
+      - name: Check the installable archive
+        run: python3 -B tools/package.py --check
+
+  check-connection:
+    if: github.repository == 'swishies/PocketCompanion' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'da367bb80365d8674abb38227bf0607e8a2d641a')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Look up the game version without submitting any files
+        env:
+          CURSEFORGE_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          CURSEFORGE_API_TOKEN: ${{ secrets.CURSEFORGE_API_TOKEN }}
+        working-directory: tools
+        run: |
+          python3 -B - <<'PY'
+          import os
+          from upload import request, version_id, build
+          project = os.environ["CURSEFORGE_PROJECT_ID"]
+          if project != "1885235" or not os.environ["CURSEFORGE_API_TOKEN"]:
+              raise SystemExit("Check project settings")
+          build(project_id=project)
+          versions = request(os.environ["CURSEFORGE_API_TOKEN"], "/api/game/versions")
+          print("Verified CurseForge version ID", version_id(versions))
+          PY
+
+  github-mirror:
+    needs: test
+    if: github.repository == 'swishies/PocketCompanion' && github.event_name == 'push' && github.event.before == 'da367bb80365d8674abb38227bf0607e8a2d641a'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 29bff4d1cbb41caf399ebf8b1f5a77f3491a09f1
+      - name: Match the contents of CurseForge file 10422961
+        run: |
+          python3 -B tools/package.py --tag v0.2.0
+          python3 -B tools/upload.py --notes v0.2.0 > "$RUNNER_TEMP/notes.md"
+          python3 -B - <<'PY'
+          import hashlib, zipfile
+          z = zipfile.ZipFile('dist/PocketCompanion-0.2.0.zip')
+          digest = hashlib.sha256(b''.join(p.encode()+b'\x00'+hashlib.sha256(z.read(p)).digest() for p in sorted(z.namelist())))
+          assert digest.hexdigest() == "848e1b17bb7f0d5adb1a74bb19e5b1811ffcb24e43197b128c5c2cdb722786d1"
+          PY
+      - name: Mirror the first release on GitHub only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.2.0 dist/PocketCompanion-0.2.0.zip \
+            --target 29bff4d1cbb41caf399ebf8b1f5a77f3491a09f1 \
+            --title "Pocket Companion 0.2.0" --notes-file "$RUNNER_TEMP/notes.md"
